@@ -48,10 +48,145 @@ def init_db():
         conn.commit()
         conn.close()
         logger.info("Database initialized successfully")
+        init_users_table()
 
     except Exception as e:
         logger.error(f"Failed to initialize database: {e}")
 
+def init_users_table():
+    """Create users table if it doesn't exist."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password TEXT NOT NULL,
+                selected_pairs TEXT DEFAULT 'BTC/USD,ETH/USD,SOL/USD',
+                max_position_pct REAL DEFAULT 10.0,
+                max_daily_loss_pct REAL DEFAULT 5.0,
+                stop_loss_pct REAL DEFAULT 2.0,
+                agent_status TEXT DEFAULT 'stopped',
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+        conn.close()
+        logger.info("Users table initialized")
+    except Exception as e:
+        logger.error(f"Failed to initialize users table: {e}")
+
+def create_user(username: str, password: str) -> bool:
+    """Create a new user. Returns True if successful."""
+    try:
+        import hashlib
+        hashed = hashlib.sha256(password.encode()).hexdigest()
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO users (username, password, created_at)
+            VALUES (?, ?, ?)
+        """, (username, hashed, datetime.utcnow().isoformat()))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"Failed to create user: {e}")
+        return False
+
+
+def verify_user(username: str, password: str) -> bool:
+    """Verify username and password. Returns True if valid."""
+    try:
+        import hashlib
+        hashed = hashlib.sha256(password.encode()).hexdigest()
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM users WHERE username=? AND password=?", (username, hashed))
+        row = cursor.fetchone()
+        conn.close()
+        return row is not None
+    except Exception as e:
+        logger.error(f"Failed to verify user: {e}")
+        return False
+
+
+def get_user(username: str) -> dict:
+    """Get user settings."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT username, selected_pairs, max_position_pct,
+                   max_daily_loss_pct, stop_loss_pct, agent_status
+            FROM users WHERE username=?
+        """, (username,))
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            return {
+                "username": row[0],
+                "selected_pairs": row[1].split(","),
+                "max_position_pct": row[2],
+                "max_daily_loss_pct": row[3],
+                "stop_loss_pct": row[4],
+                "agent_status": row[5]
+            }
+        return {}
+    except Exception as e:
+        logger.error(f"Failed to get user: {e}")
+        return {}
+
+
+def update_user_pairs(username: str, pairs: list) -> bool:
+    """Update user's selected pairs."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE users SET selected_pairs=? WHERE username=?
+        """, (",".join(pairs), username))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"Failed to update pairs: {e}")
+        return False
+
+
+def update_user_risk(username: str, max_position: float, max_loss: float, stop_loss: float) -> bool:
+    """Update user's risk profile."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE users SET max_position_pct=?, max_daily_loss_pct=?, stop_loss_pct=?
+            WHERE username=?
+        """, (max_position, max_loss, stop_loss, username))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"Failed to update risk profile: {e}")
+        return False
+
+
+def update_agent_status(username: str, status: str) -> bool:
+    """Update agent status — running or stopped."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE users SET agent_status=? WHERE username=?
+        """, (status, username))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"Failed to update agent status: {e}")
+        return False
+    
 
 def save_decision(decision: dict):
     """Save a decision to the database."""
@@ -141,15 +276,11 @@ if __name__ == "__main__":
 
     init_db()
 
-    test_decision = {
-        "pair": "BTC/USD",
-        "rsi": 28.5,
-        "decision": "BUY",
-        "reason": "RSI 28.5 is below 30 — oversold"
-    }
-    save_decision(test_decision)
+    created = create_user("testuser", "password123")
+    print(f"\nUser created: {created}")
 
-    rows = get_recent_decisions()
-    print("\nRecent decisions:")
-    for row in rows:
-        print(row)
+    verified = verify_user("testuser", "password123")
+    print(f"User verified: {verified}")
+
+    user = get_user("testuser")
+    print(f"User data: {user}")

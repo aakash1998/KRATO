@@ -23,16 +23,17 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+from storage.database import get_recent_decisions, verify_user, create_user, get_user
+
 try:
     from data.fetcher import get_market_data
     from signals.indicators import calculate_rsi
-    from storage.database import get_recent_decisions
     DATA_LIVE = True
 except ImportError:
     DATA_LIVE = False
 
 # ── Constants ────────────────────────────────────────────────────────────────
-PAIRS        = ["BTC/USD", "ETH/USD", "SOL/USD"]
+PAIRS        = ["BTC/USD", "ETH/USD", "SOL/USD"]  # overridden after login
 TICKER_LABEL = {"BTC/USD": "BTC", "ETH/USD": "ETH", "SOL/USD": "SOL"}
 COIN_COLOR   = {"BTC/USD": "#F59E0B", "ETH/USD": "#3B82F6", "SOL/USD": "#8B5CF6"}
 COIN_FILL    = {"BTC/USD": "rgba(245,158,11,0.07)", "ETH/USD": "rgba(59,130,246,0.07)", "SOL/USD": "rgba(139,92,246,0.07)"}
@@ -206,6 +207,51 @@ html, body, [class*="css"] {
 </style>
 """, unsafe_allow_html=True)
 
+# ── Auth session state ────────────────────────────────────────────────────────
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+if "username" not in st.session_state:
+    st.session_state.username = ""
+
+# ── Login gate ────────────────────────────────────────────────────────────────
+if not st.session_state.logged_in:
+    st.markdown("""
+<div style="display:flex;justify-content:center;padding:4rem 0 0.5rem;">
+  <div style="width:380px;">
+    <div style="text-align:center;padding-bottom:1.75rem;">
+      <span style="font-family:'DM Sans',sans-serif;font-size:2.5rem;font-weight:700;
+                   color:#0F172A;letter-spacing:-1px;">KRATO</span><br>
+      <span style="font-family:'DM Mono',monospace;font-size:0.62rem;color:#94A3B8;
+                   letter-spacing:3px;">AI TRADING TERMINAL</span>
+    </div>
+  </div>
+</div>
+""", unsafe_allow_html=True)
+    _, center, _ = st.columns([1, 1, 1])
+    with center:
+        username_input = st.text_input("Username", key="login_username")
+        password_input = st.text_input("Password", type="password", key="login_password")
+        btn_col1, btn_col2 = st.columns(2)
+        with btn_col1:
+            if st.button("Login", use_container_width=True):
+                if verify_user(username_input, password_input):
+                    st.session_state.logged_in = True
+                    st.session_state.username = username_input
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password")
+        with btn_col2:
+            if st.button("Sign Up", use_container_width=True):
+                if create_user(username_input, password_input):
+                    st.success("Account created! Please login.")
+                else:
+                    st.error("Username already exists")
+    st.stop()
+
+# ── Load user settings ────────────────────────────────────────────────────────
+_user_settings = get_user(st.session_state.username)
+PAIRS = _user_settings.get("selected_pairs", PAIRS)
+
 # ── Session state ─────────────────────────────────────────────────────────────
 if "tick" not in st.session_state:
     st.session_state.tick = 0
@@ -290,18 +336,30 @@ sells = sum(1 for d in feed if d.get("decision","").upper() == "SELL")
 holds = sum(1 for d in feed if d.get("decision","").upper() == "HOLD")
 
 # ── HEADER ────────────────────────────────────────────────────────────────────
-st.markdown(f"""
-<div class="header-wrap">
+header_main, header_right = st.columns([6, 1])
+with header_main:
+    st.markdown("""
+<div class="header-wrap" style="border-bottom:none;margin-bottom:0;">
   <div>
     <span class="logo">KRATO</span>
     <span class="logo-sub">AI TRADING TERMINAL</span>
   </div>
-  <div class="live-badge">
-    <span class="live-dot"></span>
-    {"LIVE" if DATA_LIVE else "DEMO"} &nbsp;·&nbsp; {datetime.now().strftime("%H:%M:%S")}
-  </div>
 </div>
 """, unsafe_allow_html=True)
+with header_right:
+    st.markdown(f"""
+<div style="font-family:'DM Mono',monospace;font-size:0.65rem;color:#94A3B8;
+            text-align:right;margin-bottom:4px;">{st.session_state.username}</div>
+<div class="live-badge" style="justify-content:flex-end;margin-bottom:6px;">
+  <span class="live-dot"></span>
+  {"LIVE" if DATA_LIVE else "DEMO"} &nbsp;·&nbsp; {datetime.now().strftime("%H:%M:%S")}
+</div>
+""", unsafe_allow_html=True)
+    if st.button("Logout", key="logout", use_container_width=True):
+        st.session_state.logged_in = False
+        st.session_state.username = ""
+        st.rerun()
+st.markdown('<hr style="border:none;border-top:1.5px solid #E2E8F0;margin:0 0 1.75rem 0;">', unsafe_allow_html=True)
 
 # ── STAT CHIPS ────────────────────────────────────────────────────────────────
 st.markdown(f"""
