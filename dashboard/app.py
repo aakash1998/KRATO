@@ -26,6 +26,7 @@ st.set_page_config(
 try:
     from data.fetcher import get_market_data
     from signals.indicators import calculate_rsi
+    from storage.database import get_recent_decisions
     DATA_LIVE = True
 except ImportError:
     DATA_LIVE = False
@@ -246,24 +247,20 @@ def get_rsi(df: pd.DataFrame) -> float:
     return float(v.iloc[-1]) if not v.empty else 50.0
 
 def load_log(n: int = 20) -> list:
-    if not LOG_PATH.exists():
-        return []
     try:
-        lines = LOG_PATH.read_text().splitlines()
+        rows = get_recent_decisions(n)
+        out = []
+        for row in rows:
+            out.append({
+                "timestamp": row[0],
+                "pair": row[1],
+                "rsi": row[2],
+                "decision": row[3],
+                "reason": row[4]
+            })
+        return out
     except Exception:
         return []
-    out = []
-    for line in reversed(lines):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            out.append(json.loads(line))
-        except Exception:
-            continue
-        if len(out) >= n:
-            break
-    return out
 
 def dc(decision: str) -> str:
     d = decision.upper()
@@ -445,7 +442,7 @@ with right:
 <div class="feed-wrap">
   <div class="feed-head">
     <span>TIME</span><span>PAIR</span><span>RSI</span><span>SIG</span>
-    <span style="padding-left:8px;">REASON</span>
+    <span style="padding-left:8px;">SIGNAL REASON</span>
   </div>
   <div class="feed-body">{rows}</div>
 </div>""", unsafe_allow_html=True)
