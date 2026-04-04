@@ -10,6 +10,10 @@ from strategy.position_sizing import calculate_volume
 from risk.pre_trade import check_pre_trade
 from execution.paper_trading import paper_buy, paper_sell, get_paper_status
 from log_manager.decision_logger import log_decision
+from storage.database import init_db, save_decision, save_trade
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -20,7 +24,7 @@ def load_config():
         return yaml.safe_load(f)
 
 def run_cycle():
-    """One full cycle — fetch, analyze, decide, risk check, execute, log."""
+    """One full cycle — fetch, analyze, decide, risk check, execute, log, save."""
     config = load_config()
     pairs = config["trading"]["pairs"]
 
@@ -38,6 +42,7 @@ def run_cycle():
 
         decision = make_decision(pair, latest_rsi)
         log_decision(decision)
+        save_decision(decision)
 
         if decision["decision"] == "HOLD":
             continue
@@ -57,7 +62,8 @@ def run_cycle():
         elif decision["decision"] == "SELL":
             result = paper_sell(pair, volume)
 
-        logger.info(f"{pair} — Trade executed: {result}")
+        save_trade(pair, result)
+        logger.info(f"{pair} — Trade saved to database")
 
     status = get_paper_status()
     logger.info(f"Portfolio value: ${status.get('current_value', 0):.2f} | PnL: ${status.get('unrealized_pnl', 0):.2f}")
@@ -67,6 +73,7 @@ def run_cycle():
 def run(interval_seconds: int = 60):
     """Runs the agent loop every X seconds."""
     logger.info(f"KRATO agent started. Running every {interval_seconds} seconds.")
+    init_db()
     while True:
         try:
             run_cycle()
