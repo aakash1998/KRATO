@@ -98,3 +98,33 @@ End to end pipeline that runs every 60 seconds automatically.
 - Risk management
 - Order execution in paper mode
 - Database storage
+
+## V1 — Completed April 3, 2026
+
+### What we built
+Full trading pipeline with multi-indicator analysis, paper trading, 
+risk management, database storage, and live dashboard.
+
+### Components built
+- signals/indicators.py — added MACD, Bollinger Bands, MA50 alongside RSI
+- signals/aggregator.py — combines all 4 indicators into one verdict using majority voting
+- execution/paper_trading.py — paper buy/sell/status via Kraken CLI
+- risk/pre_trade.py — blocks trades that exceed position size or daily loss limits
+- strategy/position_sizing.py — calculates trade volume as 10% of available balance
+- storage/database.py — SQLite database storing all decisions and trades
+- orchestrator.py — fully wired pipeline running every 60 seconds
+- dashboard/app.py — now reads from database, shows live updates
+
+### Key decisions
+- Signal aggregator requires 3 out of 4 indicator votes to act — reduces false signals
+- Paper trading mode only — no real money
+- Database replaced log file as source of truth for dashboard
+- All __init__.py files added so modules import correctly
+- Renamed logging/ to log_manager/ to avoid Python built-in conflict
+
+### Next — V2
+- VWAP and ATR indicators
+- PnL analytics and Sharpe ratio
+- Backtesting module
+- Telegram alerts
+- Dashboard polish
