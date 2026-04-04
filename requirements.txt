@@ -1,0 +1,8 @@
+pandas
+pandas_ta
+pyyaml
+python-dotenv
+requests
+streamlit
+sqlalchemy
+schedule

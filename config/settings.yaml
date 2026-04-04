@@ -1,0 +1,22 @@
+trading:
+  pairs:
+    - "BTC/USD"
+    - "ETH/USD"
+    - "SOL/USD"
+  interval_minutes: 60
+
+risk:
+  max_position_size_pct: 10
+  max_daily_loss_pct: 5
+  stop_loss_pct: 2
+
+mode: paper
+
+
+strategy:
+  rsi_buy_threshold: 30
+  rsi_sell_threshold: 70
+
+  
+orchestrator:
+  interval_seconds: 60
