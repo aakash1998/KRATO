@@ -74,3 +74,27 @@ is declared in one place. This makes it easy to change behaviour without hunting
 - Risk engine — enforce the limits defined here before any order reaches the execution layer.
 
 ---
+## MVP — Completed April 3, 2026
+
+### What we built
+End to end pipeline that runs every 60 seconds automatically.
+
+### Components built
+- data/fetcher.py — fetches live OHLCV data from Kraken CLI
+- signals/indicators.py — calculates RSI
+- strategy/brain.py — makes buy/sell/hold decision based on RSI
+- log_manager/decision_logger.py — logs every decision to logs/decisions.log
+- orchestrator.py — main loop that runs everything
+
+### Key decisions
+- Used Kraken CLI instead of raw API — simpler, no auth needed for market data
+- Renamed logging/ to log_manager/ to avoid conflict with Python built-in
+- Interval set to 60 seconds for MVP, will increase in V1
+- Paper mode only — no real money
+
+### Next — V1
+- Add MACD, Bollinger Bands, Moving Average
+- Signal aggregator
+- Risk management
+- Order execution in paper mode
+- Database storage
