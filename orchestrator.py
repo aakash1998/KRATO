@@ -4,8 +4,8 @@ import yaml
 from pathlib import Path
 
 from data.fetcher import get_market_data
-from signals.indicators import calculate_rsi
-from strategy.brain import make_decision
+from signals.indicators import calculate_all
+from signals.aggregator import aggregate_signals
 from strategy.position_sizing import calculate_volume
 from risk.pre_trade import check_pre_trade
 from execution.paper_trading import paper_buy, paper_sell, get_paper_status
@@ -36,11 +36,16 @@ def run_cycle():
             logger.warning(f"No data for {pair}, skipping.")
             continue
 
-        df = calculate_rsi(df)
-        latest_rsi = df["rsi"].iloc[-1]
+        df = calculate_all(df)
         latest_price = df["close"].iloc[-1]
+        agg = aggregate_signals(df, pair)
 
-        decision = make_decision(pair, latest_rsi)
+        decision = {
+            "pair": pair,
+            "rsi": df["rsi"].iloc[-1],
+            "decision": agg["signal"],
+            "reason": " | ".join(agg["reasons"])
+        }
         log_decision(decision)
         save_decision(decision)
 
