@@ -6,6 +6,9 @@ from pathlib import Path
 from data.fetcher import get_market_data
 from signals.indicators import calculate_rsi
 from strategy.brain import make_decision
+from strategy.position_sizing import calculate_volume
+from risk.pre_trade import check_pre_trade
+from execution.paper_trading import paper_buy, paper_sell, get_paper_status
 from log_manager.decision_logger import log_decision
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -17,7 +20,7 @@ def load_config():
         return yaml.safe_load(f)
 
 def run_cycle():
-    """One full cycle — fetch, analyze, decide, log."""
+    """One full cycle — fetch, analyze, decide, risk check, execute, log."""
     config = load_config()
     pairs = config["trading"]["pairs"]
 
@@ -31,14 +34,38 @@ def run_cycle():
 
         df = calculate_rsi(df)
         latest_rsi = df["rsi"].iloc[-1]
+        latest_price = df["close"].iloc[-1]
+
         decision = make_decision(pair, latest_rsi)
         log_decision(decision)
 
+        if decision["decision"] == "HOLD":
+            continue
+
+        volume = calculate_volume(pair, latest_price)
+        if volume <= 0:
+            logger.warning(f"{pair} — Volume is 0, skipping.")
+            continue
+
+        risk = check_pre_trade(decision["decision"], volume, latest_price)
+        if not risk["approved"]:
+            logger.warning(f"{pair} — Trade blocked: {risk['reason']}")
+            continue
+
+        if decision["decision"] == "BUY":
+            result = paper_buy(pair, volume)
+        elif decision["decision"] == "SELL":
+            result = paper_sell(pair, volume)
+
+        logger.info(f"{pair} — Trade executed: {result}")
+
+    status = get_paper_status()
+    logger.info(f"Portfolio value: ${status.get('current_value', 0):.2f} | PnL: ${status.get('unrealized_pnl', 0):.2f}")
     logger.info("--- Cycle complete ---")
 
 
-def run(interval_seconds: int = 300):
-    """Runs the agent loop every X seconds. Default 5 minutes."""
+def run(interval_seconds: int = 60):
+    """Runs the agent loop every X seconds."""
     logger.info(f"KRATO agent started. Running every {interval_seconds} seconds.")
     while True:
         try:
