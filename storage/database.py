@@ -28,6 +28,7 @@ def init_db():
                 pair TEXT NOT NULL,
                 rsi REAL NOT NULL,
                 decision TEXT NOT NULL,
+                confidence REAL DEFAULT 0.0,
                 reason TEXT NOT NULL
             )
         """)
@@ -208,14 +209,16 @@ def save_decision(decision: dict):
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        confidence = float(decision.get("confidence", 0.0))
         cursor.execute("""
-            INSERT INTO decisions (timestamp, pair, rsi, decision, reason)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO decisions (timestamp, pair, rsi, decision, confidence, reason)
+            VALUES (?, ?, ?, ?, ?, ?)
         """, (
             datetime.utcnow().isoformat(),
             decision["pair"],
             decision["rsi"],
             decision["decision"],
+            confidence,
             decision["reason"]
         ))
         conn.commit()
@@ -309,7 +312,7 @@ def get_recent_decisions(limit: int = 20) -> list:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT timestamp, pair, rsi, decision, reason
+            SELECT timestamp, pair, rsi, decision, confidence, reason
             FROM decisions
             ORDER BY timestamp DESC
             LIMIT ?
@@ -371,6 +374,15 @@ if __name__ == "__main__":
 
     user = get_user("testuser")
     print(f"User data: {user}")
+
+    test_decision = {
+        "pair": "BTC/USD",
+        "rsi": 28.5,
+        "decision": "BUY",
+        "confidence": 78.0,
+        "reason": "RSI 28.5 is below 30 — oversold"
+    }
+    save_decision(test_decision)
 
     test_sentiment = {
         "pair": "BTC/USD",

@@ -180,7 +180,7 @@ html, body, [class*="css"] {
     overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,0.05);
 }
 .feed-head {
-    display:grid; grid-template-columns:110px 55px 50px 50px 1fr;
+    display:grid; grid-template-columns:110px 55px 50px 50px 50px 1fr;
     padding:10px 16px; background:#F8FAFC; border-bottom:1px solid #E2E8F0;
     font-family:'DM Mono',monospace; font-size:0.57rem; color:#94A3B8;
     letter-spacing:1.5px; text-transform:uppercase;
@@ -189,7 +189,7 @@ html, body, [class*="css"] {
 .feed-body::-webkit-scrollbar { width:3px; }
 .feed-body::-webkit-scrollbar-thumb { background:#E2E8F0; border-radius:3px; }
 .feed-row {
-    display:grid; grid-template-columns:110px 55px 50px 50px 1fr;
+    display:grid; grid-template-columns:110px 55px 50px 50px 50px 1fr;
     padding:9px 16px; border-bottom:1px solid #F8FAFC; align-items:center;
 }
 .feed-row:hover { background:#F8FAFC; }
@@ -391,7 +391,8 @@ def load_log(n: int = 20) -> list:
                 "pair": row[1],
                 "rsi": row[2],
                 "decision": row[3],
-                "reason": row[4]
+                "confidence": row[4],
+                "reason": row[5]
             })
         return out
     except Exception:
@@ -592,10 +593,12 @@ with right:
             dec_raw  = entry.get("decision", "HOLD").upper()
             reason   = entry.get("reason", "")
             badge_c  = dc(dec_raw)
+            conf_val = float(entry.get("confidence", 0))
             rows += f"""<div class="feed-row">
   <span class="feed-time">{ts_fmt}</span>
   <span class="feed-pair">{pair_raw}</span>
   <span class="feed-rsi">{float(rsi_val):.1f}</span>
+  <span class="feed-rsi">{conf_val:.0f}%</span>
   <span class="feed-badge {badge_c}">{dec_raw}</span>
   <span class="feed-reason">{reason}</span>
 </div>"""
@@ -603,7 +606,7 @@ with right:
         st.markdown(f"""
 <div class="feed-wrap">
   <div class="feed-head">
-    <span>TIME</span><span>PAIR</span><span>RSI</span><span>SIG</span>
+    <span>TIME</span><span>PAIR</span><span>RSI</span><span>CONF</span><span>SIG</span>
     <span style="padding-left:8px;">SIGNAL REASON</span>
   </div>
   <div class="feed-body">{rows}</div>
