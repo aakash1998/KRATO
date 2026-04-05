@@ -20,10 +20,14 @@ st.set_page_config(
     page_title="KRATO — AI Trading Terminal",
     page_icon="⚡",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
-from storage.database import get_recent_decisions, verify_user, create_user, get_user
+from storage.database import (
+    get_recent_decisions, verify_user, create_user, get_user,
+    update_user_pairs, update_user_risk, update_agent_status,
+    get_all_kraken_pairs
+)
 
 try:
     from data.fetcher import get_market_data
@@ -33,12 +37,30 @@ except ImportError:
     DATA_LIVE = False
 
 # ── Constants ────────────────────────────────────────────────────────────────
-PAIRS        = ["BTC/USD", "ETH/USD", "SOL/USD"]  # overridden after login
-TICKER_LABEL = {"BTC/USD": "BTC", "ETH/USD": "ETH", "SOL/USD": "SOL"}
-COIN_COLOR   = {"BTC/USD": "#F59E0B", "ETH/USD": "#3B82F6", "SOL/USD": "#8B5CF6"}
-COIN_FILL    = {"BTC/USD": "rgba(245,158,11,0.07)", "ETH/USD": "rgba(59,130,246,0.07)", "SOL/USD": "rgba(139,92,246,0.07)"}
-LOG_PATH     = ROOT / "logs" / "decisions.log"
-REFRESH_SEC  = 60
+PAIRS       = ["BTC/USD", "ETH/USD", "SOL/USD"]  # overridden after login
+LOG_PATH    = ROOT / "logs" / "decisions.log"
+REFRESH_SEC = 60
+
+PRESET_COLORS = {
+    "BTC/USD": "#F59E0B",
+    "ETH/USD": "#3B82F6",
+    "SOL/USD": "#8B5CF6"
+}
+ALL_COLORS = [
+    "#F59E0B", "#3B82F6", "#8B5CF6", "#10B981",
+    "#EF4444", "#F97316", "#06B6D4", "#8B5CF6",
+    "#EC4899", "#14B8A6"
+]
+
+def get_coin_color(pair: str, index: int = 0) -> str:
+    return PRESET_COLORS.get(pair, ALL_COLORS[index % len(ALL_COLORS)])
+
+def get_coin_fill(pair: str, index: int = 0) -> str:
+    color = get_coin_color(pair, index)
+    r = int(color[1:3], 16)
+    g = int(color[3:5], 16)
+    b = int(color[5:7], 16)
+    return f"rgba({r},{g},{b},0.07)"
 
 # ── CSS ──────────────────────────────────────────────────────────────────────
 st.markdown("""
@@ -50,7 +72,7 @@ html, body, [class*="css"] {
     color: #0F172A !important;
     font-family: 'DM Sans', sans-serif !important;
 }
-#MainMenu, footer, header { visibility: hidden; }
+#MainMenu, footer { visibility: hidden; }
 .block-container { padding: 2rem 2.5rem 3rem 2.5rem !important; max-width: 1440px; }
 
 /* Header */
@@ -204,6 +226,15 @@ html, body, [class*="css"] {
     font-family:'DM Mono',monospace; font-size:0.6rem;
     color:#CBD5E1; text-align:right; margin-top:1rem;
 }
+
+section[data-testid="stSidebar"] {
+    background-color: #FFFFFF !important;
+    border-right: 1px solid #E2E8F0 !important;
+}
+
+header[data-testid="stHeader"] { visibility: hidden; }
+.stDeployButton { display: none; }
+[data-testid="stToolbar"] { display: none; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -249,8 +280,66 @@ if not st.session_state.logged_in:
     st.stop()
 
 # ── Load user settings ────────────────────────────────────────────────────────
-_user_settings = get_user(st.session_state.username)
-PAIRS = _user_settings.get("selected_pairs", PAIRS)
+user = get_user(st.session_state.username)
+st.sidebar.title("⚙️ Settings")
+
+# ── Sidebar ───────────────────────────────────────────────────────────────────
+
+# Section 1 — My Coins
+st.sidebar.markdown("### My Coins")
+all_kraken_pairs = get_all_kraken_pairs()
+search = st.sidebar.text_input("Search coins", placeholder="Type BTC, ETH...")
+if search:
+    filtered_pairs = [p for p in all_kraken_pairs if search.upper() in p.upper()]
+else:
+    filtered_pairs = all_kraken_pairs
+current_pairs = user.get("selected_pairs", ["BTC/USD", "ETH/USD", "SOL/USD"])
+options = sorted(set(filtered_pairs + current_pairs))
+selected = st.sidebar.multiselect(
+    "Select coins (max 10)",
+    options=options,
+    default=current_pairs
+)
+if len(selected) > 10:
+    st.sidebar.warning("Max 10 coins allowed")
+if st.sidebar.button("Save Coins"):
+    if len(selected) <= 10:
+        update_user_pairs(st.session_state.username, selected)
+        st.sidebar.success("Coins saved!")
+        st.rerun()
+
+# Section 2 — Risk Profile
+st.sidebar.markdown("---")
+st.sidebar.markdown("### Risk Profile")
+max_pos = st.sidebar.slider("Max position size %", 1, 20, int(user.get("max_position_pct", 10)))
+max_loss = st.sidebar.slider("Max daily loss %", 1, 10, int(user.get("max_daily_loss_pct", 5)))
+stop_loss = st.sidebar.slider("Stop loss %", 1, 5, int(user.get("stop_loss_pct", 2)))
+if st.sidebar.button("Save Risk Profile"):
+    update_user_risk(st.session_state.username, max_pos, max_loss, stop_loss)
+    st.sidebar.success("Risk profile saved!")
+
+# Section 3 — Agent Control
+st.sidebar.markdown("---")
+st.sidebar.markdown("### Agent Control")
+agent_status = user.get("agent_status", "stopped")
+if agent_status == "running":
+    st.sidebar.markdown('<span style="color:#16A34A;font-weight:600;">● Agent Running</span>', unsafe_allow_html=True)
+else:
+    st.sidebar.markdown('<span style="color:#DC2626;font-weight:600;">● Agent Stopped</span>', unsafe_allow_html=True)
+if agent_status == "stopped":
+    if st.sidebar.button("▶ Start Agent", use_container_width=True):
+        update_agent_status(st.session_state.username, "running")
+        st.sidebar.success("Agent started!")
+        st.rerun()
+if agent_status == "running":
+    if st.sidebar.button("⏹ Stop Agent", use_container_width=True):
+        update_agent_status(st.session_state.username, "stopped")
+        st.sidebar.success("Agent stopped!")
+        st.rerun()
+
+# ── Load fresh user data and set PAIRS ───────────────────────────────────────
+user = get_user(st.session_state.username)
+PAIRS = user.get("selected_pairs", ["BTC/USD", "ETH/USD", "SOL/USD"])
 
 # ── Session state ─────────────────────────────────────────────────────────────
 if "tick" not in st.session_state:
@@ -375,16 +464,31 @@ st.markdown(f"""
 
 # ── [1] PRICE CARDS ───────────────────────────────────────────────────────────
 st.markdown('<div class="section-title">Live Prices</div>', unsafe_allow_html=True)
+
+total_pairs = len(PAIRS)
+if total_pairs > 3:
+    max_start = total_pairs - 3
+    start_idx = st.slider(
+        "Browse coins",
+        min_value=0,
+        max_value=max_start,
+        value=0,
+        format=f"Coins %d to {min(3, total_pairs)}"
+    )
+    visible_pairs = PAIRS[start_idx:start_idx + 3]
+else:
+    visible_pairs = PAIRS
+
 card_cols = st.columns(3, gap="medium")
 
-for i, pair in enumerate(PAIRS):
+for i, pair in enumerate(visible_pairs):
     d       = all_data[pair]
     price   = d["price"]
     prev    = d["prev"]
     rsi     = d["rsi"]
     dec     = d["decision"].upper()
-    tick    = TICKER_LABEL[pair]
-    coin_c  = COIN_COLOR[pair]
+    tick    = pair.replace("/USD", "")
+    coin_c  = get_coin_color(pair, i)
     cls     = dc(dec)
     pct     = ((price - prev) / prev * 100) if prev else 0
     arrow   = "▲" if pct >= 0 else "▼"
@@ -423,13 +527,13 @@ with left:
     st.markdown('<div class="section-title">24h Price Chart</div>', unsafe_allow_html=True)
     fig = go.Figure()
 
-    for pair in PAIRS:
+    for i, pair in enumerate(PAIRS):
         df   = all_data[pair]["df"].sort_values("timestamp")
         base = df["close"].iloc[0]
         pct  = (df["close"] - base) / base * 100
-        col  = COIN_COLOR[pair]
-        fill = COIN_FILL[pair]
-        tick = TICKER_LABEL[pair]
+        col  = get_coin_color(pair, i)
+        fill = get_coin_fill(pair, i)
+        tick = pair.replace("/USD", "")
 
         fig.add_trace(go.Scatter(
             x=df["timestamp"], y=pct,
@@ -519,8 +623,8 @@ st.markdown('<div class="section-title">RSI Gauges</div>', unsafe_allow_html=Tru
 g_cols = st.columns(3, gap="medium")
 for i, pair in enumerate(PAIRS):
     rsi   = all_data[pair]["rsi"]
-    tick  = TICKER_LABEL[pair]
-    col   = COIN_COLOR[pair]
+    tick  = pair.replace("/USD", "")
+    col   = get_coin_color(pair, i)
     gc    = "#DC2626" if rsi < 30 else "#16A34A" if rsi > 70 else col
     label = "OVERSOLD" if rsi < 30 else "OVERBOUGHT" if rsi > 70 else "NEUTRAL"
 

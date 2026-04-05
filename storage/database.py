@@ -2,6 +2,7 @@ import sqlite3
 import logging
 from pathlib import Path
 from datetime import datetime
+import json
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -12,7 +13,7 @@ DB_PATH = Path(__file__).parent.parent / "storage" / "krato.db"
 
 def get_connection():
     """Get a database connection."""
-    return sqlite3.connect(DB_PATH)
+    return sqlite3.connect(DB_PATH, timeout=10)
 
 def init_db():
     """Create tables if they don't exist."""
@@ -42,6 +43,20 @@ def init_db():
                 cost REAL NOT NULL,
                 fee REAL NOT NULL,
                 order_id TEXT NOT NULL
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sentiment (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                pair TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                overall_sentiment TEXT NOT NULL,
+                average_score REAL NOT NULL,
+                article_count INTEGER NOT NULL,
+                top_headline TEXT,
+                source TEXT NOT NULL
             )
         """)
 
@@ -233,6 +248,61 @@ def save_trade(pair: str, trade_result: dict):
         logger.error(f"Failed to save trade: {e}")
 
 
+def save_sentiment(sentiment_data: dict):
+    """Save sentiment data to database."""
+    try:
+        top_headline = sentiment_data["articles"][0]["title"] if sentiment_data["articles"] else ""
+        pair = sentiment_data["pair"]
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO sentiment (timestamp, pair, symbol, overall_sentiment,
+                                   average_score, article_count, top_headline, source)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            datetime.utcnow().isoformat(),
+            pair,
+            sentiment_data["symbol"],
+            sentiment_data["overall_sentiment"],
+            sentiment_data["average_score"],
+            sentiment_data["article_count"],
+            top_headline,
+            sentiment_data["source"]
+        ))
+        conn.commit()
+        conn.close()
+        logger.info(f"Sentiment saved for {pair}")
+    except Exception as e:
+        logger.error(f"Failed to save sentiment: {e}")
+
+
+def get_recent_sentiment(pair: str = None, limit: int = 20) -> list:
+    """Get recent sentiment records from database.
+    If pair is provided, filter by that pair.
+    If pair is None, return all pairs.
+    Always return most recent first.
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        if pair is not None:
+            cursor.execute("""
+                SELECT * FROM sentiment WHERE pair=?
+                ORDER BY timestamp DESC LIMIT ?
+            """, (pair, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM sentiment
+                ORDER BY timestamp DESC LIMIT ?
+            """, (limit,))
+        rows = cursor.fetchall()
+        conn.close()
+        return rows
+    except Exception as e:
+        logger.error(f"Failed to get sentiment: {e}")
+        return []
+
+
 def get_recent_decisions(limit: int = 20) -> list:
     """Get the most recent decisions."""
     try:
@@ -270,6 +340,23 @@ def get_all_trades() -> list:
         return []
 
 
+
+def get_all_kraken_pairs() -> list:
+    """Fetch all available Kraken pairs using CLI."""
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["kraken", "pairs", "-o", "json"],
+            capture_output=True, text=True, timeout=15
+        )
+        data = json.loads(result.stdout)
+        pairs = [v["wsname"] for v in data.values() if "wsname" in v]
+        pairs = sorted([p for p in pairs if "/USD" in p])
+        return pairs
+    except Exception as e:
+        logger.error(f"Failed to fetch Kraken pairs: {e}")
+        return []
+
 if __name__ == "__main__":
     import logging
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -284,3 +371,18 @@ if __name__ == "__main__":
 
     user = get_user("testuser")
     print(f"User data: {user}")
+
+    test_sentiment = {
+        "pair": "BTC/USD",
+        "symbol": "BTC",
+        "overall_sentiment": "BULLISH",
+        "average_score": 0.1546,
+        "article_count": 50,
+        "articles": [{"title": "Bitcoin reaches new milestone today"}],
+        "source": "alpha_vantage"
+    }
+    save_sentiment(test_sentiment)
+    rows = get_recent_sentiment(pair="BTC/USD", limit=5)
+    print("\nRecent sentiment:")
+    for row in rows:
+        print(row)

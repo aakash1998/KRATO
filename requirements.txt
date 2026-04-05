@@ -7,3 +7,4 @@ streamlit
 sqlalchemy
 schedule
 plotly
+groq

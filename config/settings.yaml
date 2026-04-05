@@ -1,3 +1,5 @@
+active_user: testuser1
+
 trading:
   pairs:
     - "BTC/USD"

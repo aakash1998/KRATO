@@ -25,10 +25,23 @@ def load_config():
 
 def run_cycle():
     """One full cycle — fetch, analyze, decide, risk check, execute, log, save."""
-    config = load_config()
-    pairs = config["trading"]["pairs"]
+    from storage.database import get_user
 
-    logger.info("--- Starting new cycle ---")
+    config = load_config()
+    username = config.get("active_user", "testuser1")
+
+    user = get_user(username)
+    if not user:
+        logger.warning(f"User {username} not found in database")
+        return
+
+    if user.get("agent_status") == "stopped":
+        logger.info(f"Agent is stopped for {username}. Skipping cycle.")
+        return
+
+    pairs = user.get("selected_pairs", ["BTC/USD", "ETH/USD", "SOL/USD"])
+
+    logger.info(f"--- Starting new cycle for {username} | Pairs: {pairs} ---")
 
     for pair in pairs:
         df = get_market_data(pair)
